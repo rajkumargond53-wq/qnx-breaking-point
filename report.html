@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QNX Latency Gate</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:24px;color:#111827}
+table{border-collapse:collapse;margin:16px 0}
+th,td{border:1px solid #d1d5db;padding:8px 12px;text-align:center}
+thead th{background:#f3f4f6}
+.pass{background:#dcfce7;color:#166534;font-weight:bold}
+.fail{background:#fee2e2;color:#991b1b;font-weight:bold}
+.na{background:#f3f4f6;color:#6b7280}
+.limits{border:2px solid #374151;padding:12px;margin:16px 0;background:#f9fafb}
+</style>
+</head>
+<body>
+<h1>QNX Latency Gate</h1>
+<p>Deadline: <strong>10 ms</strong>; statistic: <strong>p95</strong></p>
+<table>
+<thead><tr><th>design</th><th>0 ms</th><th>5 ms</th><th>20 ms</th><th>50 ms</th></tr></thead>
+<tbody><tr><th>sem</th><td class="pass">2.261 ms<br>PASS</td><td class="pass">7.998 ms<br>PASS</td><td class="fail">24.066 ms<br>FAIL</td><td class="fail">58.700 ms<br>FAIL</td></tr><tr><th>cv</th><td class="pass">2.383 ms<br>PASS</td><td class="pass">7.994 ms<br>PASS</td><td class="fail">24.444 ms<br>FAIL</td><td class="fail">58.124 ms<br>FAIL</td></tr><tr><th>msg_fixed</th><td class="pass">2.325 ms<br>PASS</td><td class="pass">7.873 ms<br>PASS</td><td class="fail">23.228 ms<br>FAIL</td><td class="fail">58.434 ms<br>FAIL</td></tr><tr><th>msg</th><td class="pass">2.084 ms<br>PASS</td><td class="pass">2.106 ms<br>PASS</td><td class="pass">2.228 ms<br>PASS</td><td class="pass">2.147 ms<br>PASS</td></tr></tbody>
+</table>
+<h2>Breaking loads</h2>
+<ul><li><strong>sem</strong>: first FAIL at 20 ms (PASS at 5 ms)</li><li><strong>cv</strong>: first FAIL at 20 ms (PASS at 5 ms)</li><li><strong>msg_fixed</strong>: first FAIL at 20 ms (PASS at 5 ms)</li><li><strong>msg</strong>: no FAIL up to 50 ms</li></ul>
+<h2>p95 latency vs load</h2>
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="420" viewBox="0 0 900 420" role="img" aria-label="p95 latency by load"><line x1="80.0" y1="365.0" x2="870.0" y2="365.0" stroke="#d1d5db" stroke-width="1"/><text x="72.0" y="369.0" text-anchor="end" font-size="12">0</text><line x1="80.0" y1="309.2" x2="870.0" y2="309.2" stroke="#d1d5db" stroke-width="1"/><text x="72.0" y="313.2" text-anchor="end" font-size="12">10</text><line x1="80.0" y1="253.3" x2="870.0" y2="253.3" stroke="#d1d5db" stroke-width="1"/><text x="72.0" y="257.3" text-anchor="end" font-size="12">20</text><line x1="80.0" y1="197.5" x2="870.0" y2="197.5" stroke="#d1d5db" stroke-width="1"/><text x="72.0" y="201.5" text-anchor="end" font-size="12">30</text><line x1="80.0" y1="141.7" x2="870.0" y2="141.7" stroke="#d1d5db" stroke-width="1"/><text x="72.0" y="145.7" text-anchor="end" font-size="12">40</text><line x1="80.0" y1="85.8" x2="870.0" y2="85.8" stroke="#d1d5db" stroke-width="1"/><text x="72.0" y="89.8" text-anchor="end" font-size="12">50</text><line x1="80.0" y1="30.0" x2="870.0" y2="30.0" stroke="#d1d5db" stroke-width="1"/><text x="72.0" y="34.0" text-anchor="end" font-size="12">60</text><line x1="80.0" y1="30.0" x2="80.0" y2="365.0" stroke="#e5e7eb" stroke-width="1"/><text x="80.0" y="387.0" text-anchor="middle" font-size="12">0 ms</text><line x1="159.0" y1="30.0" x2="159.0" y2="365.0" stroke="#e5e7eb" stroke-width="1"/><text x="159.0" y="387.0" text-anchor="middle" font-size="12">5 ms</text><line x1="396.0" y1="30.0" x2="396.0" y2="365.0" stroke="#e5e7eb" stroke-width="1"/><text x="396.0" y="387.0" text-anchor="middle" font-size="12">20 ms</text><line x1="870.0" y1="30.0" x2="870.0" y2="365.0" stroke="#e5e7eb" stroke-width="1"/><text x="870.0" y="387.0" text-anchor="middle" font-size="12">50 ms</text><line x1="80.0" y1="309.2" x2="870.0" y2="309.2" stroke="#dc2626" stroke-width="2" stroke-dasharray="6 4"/><text x="88.0" y="303.2" text-anchor="start" font-size="12" fill="#dc2626">deadline 10 ms</text><polyline points="80.0,352.4 159.0,320.3 396.0,230.6 870.0,37.3" fill="none" stroke="#2563eb" stroke-width="3"/><circle cx="80.0" cy="352.4" r="4" fill="#2563eb"/><circle cx="159.0" cy="320.3" r="4" fill="#2563eb"/><circle cx="396.0" cy="230.6" r="4" fill="#2563eb"/><circle cx="870.0" cy="37.3" r="4" fill="#2563eb"/><line x1="80.0" y1="402.0" x2="105.0" y2="402.0" stroke="#2563eb" stroke-width="3"/><text x="110.0" y="406.0" font-size="12">sem</text><polyline points="80.0,351.7 159.0,320.4 396.0,228.5 870.0,40.5" fill="none" stroke="#16a34a" stroke-width="3"/><circle cx="80.0" cy="351.7" r="4" fill="#16a34a"/><circle cx="159.0" cy="320.4" r="4" fill="#16a34a"/><circle cx="396.0" cy="228.5" r="4" fill="#16a34a"/><circle cx="870.0" cy="40.5" r="4" fill="#16a34a"/><line x1="200.0" y1="402.0" x2="225.0" y2="402.0" stroke="#16a34a" stroke-width="3"/><text x="230.0" y="406.0" font-size="12">cv</text><polyline points="80.0,352.0 159.0,321.0 396.0,235.3 870.0,38.7" fill="none" stroke="#9333ea" stroke-width="3"/><circle cx="80.0" cy="352.0" r="4" fill="#9333ea"/><circle cx="159.0" cy="321.0" r="4" fill="#9333ea"/><circle cx="396.0" cy="235.3" r="4" fill="#9333ea"/><circle cx="870.0" cy="38.7" r="4" fill="#9333ea"/><line x1="320.0" y1="402.0" x2="345.0" y2="402.0" stroke="#9333ea" stroke-width="3"/><text x="350.0" y="406.0" font-size="12">msg_fixed</text><polyline points="80.0,353.4 159.0,353.2 396.0,352.6 870.0,353.0" fill="none" stroke="#ea580c" stroke-width="3"/><circle cx="80.0" cy="353.4" r="4" fill="#ea580c"/><circle cx="159.0" cy="353.2" r="4" fill="#ea580c"/><circle cx="396.0" cy="352.6" r="4" fill="#ea580c"/><circle cx="870.0" cy="353.0" r="4" fill="#ea580c"/><line x1="440.0" y1="402.0" x2="465.0" y2="402.0" stroke="#ea580c" stroke-width="3"/><text x="470.0" y="406.0" font-size="12">msg</text></svg>
+<h2>Limits</h2>
+<div class="limits">Measured on QEMU (TCG), not real hardware. The inject trigger is a deliberately constructed worst case. max values are unreliable because of emulator stalls.</div>
+</body>
+</html>
