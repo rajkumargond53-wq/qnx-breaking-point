@@ -1,0 +1,52 @@
+name: Latency Gate
+
+on:
+  push:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  latency-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: lock passes the 10 ms gate
+        run: python3 qnx_gate.py fine_inject1.csv fine_inject2.csv fine_inject3.csv --deadline-ms 10 --design lock
+
+      - name: msg passes the 10 ms gate
+        run: python3 qnx_gate.py fine_inject1.csv fine_inject2.csv fine_inject3.csv --deadline-ms 10 --design msg
+
+      - name: sem fails the 10 ms gate (expected)
+        run: |
+          if python3 qnx_gate.py fine_inject1.csv fine_inject2.csv fine_inject3.csv --deadline-ms 10 --design sem; then
+            echo "unexpected pass"
+            exit 1
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then
+              exit "$status"
+            fi
+          fi
+
+      - name: all designs pass at 60 ms
+        run: python3 qnx_gate.py fine_inject1.csv fine_inject2.csv fine_inject3.csv --deadline-ms 60
+
+      - name: Generate report_fine.html
+        run: |
+          status=0
+          python3 qnx_gate.py fine_inject1.csv fine_inject2.csv fine_inject3.csv --deadline-ms 10 --html report_fine.html || status=$?
+          if [ "$status" -ne 1 ]; then exit 1; fi
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-fine
+          path: report_fine.html
