@@ -352,7 +352,11 @@ def svg_line_chart(designs, loads, stats, deadline):
         )
     )
 
-    for design in designs:
+    ordered_designs = [design for design in designs if design != "msg"]
+    if "msg" in designs:
+        ordered_designs.append("msg")
+
+    for design in ordered_designs:
         points = []
         for load in loads:
             sample = stats.get((design, load))
@@ -362,10 +366,15 @@ def svg_line_chart(designs, loads, stats, deadline):
                 )
         if len(points) > 1:
             point_text = " ".join("{:.1f},{:.1f}".format(x, y) for x, y, _ in points)
+            stroke_width = "4" if design == "msg" else "3"
+            dash_style = ' stroke-dasharray="8 5"' if design == "msg" else ""
             parts.append(
                 '<polyline points="{}" fill="none" stroke="{}" '
-                'stroke-width="3"/>'.format(
-                    point_text, colors.get(design, "#111827")
+                'stroke-width="{}"{}/>'.format(
+                    point_text,
+                    colors.get(design, "#111827"),
+                    stroke_width,
+                    dash_style,
                 )
             )
         for x, y, value in points:
@@ -457,7 +466,7 @@ thead th{{background:#f3f4f6}}
 <h2>p95 latency vs load</h2>
 {chart}
 <h2>Limits</h2>
-<div class="limits">Measured on QEMU (TCG), not real hardware. The inject trigger is a deliberately constructed worst case. max values are unreliable because of emulator stalls.</div>
+<div class="limits">Measured on QEMU (TCG), not real hardware. The inject trigger is a deliberately constructed worst case. max values are unreliable because of emulator stalls. Each point pools 3 runs x 100 iterations. The lock result is based on inject mode only. Load 0 inversion counts are not meaningful.</div>
 </body>
 </html>
 """.format(
