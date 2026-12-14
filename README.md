@@ -1,5 +1,7 @@
 # Breaking Point: IPC Latency Gate for QNX 8.0
 
+[![Latency Gate](https://github.com/rajkumargond53-wq/qnx-breaking-point/actions/workflows/latency-gate.yml/badge.svg)](https://github.com/rajkumargond53-wq/qnx-breaking-point/actions/workflows/latency-gate.yml)
+
 This experiment tests the same 2 ms service built with five IPC designs: POSIX semaphore, PI mutex + condvar, QNX message passing with `_NTO_CHF_FIXED_PRIORITY`, plain QNX message passing, and `lock`. In the `lock` design, the server holds a PI mutex while doing its 2 ms work and the client blocks on that mutex. It runs under injected CPU load. A host script compares latency against a deadline and returns a CI exit code of 0 or 1.
 
 ## Result
@@ -60,6 +62,34 @@ python3 qnx_gate.py FILES --deadline-ms N [--stat p95|median|max] [--design all|
 ```
 
 The script exits with code 1 if a selected design fails; otherwise it exits with code 0.
+
+## Use it in your own project
+
+```mermaid
+flowchart LR
+    A[Your QNX 8.0 experiment] --> B[CSV rows]
+    B --> C[qnx_gate.py --deadline-ms N]
+    C --> D[exit code 0 PASS or 1 FAIL]
+    D --> E[CI step]
+```
+
+The CSV header is `mode,load_ms,iter,latency_us,load_ran_before_reply`.
+
+- `mode`: design name.
+- `load_ms`: tested CPU-load duration.
+- `iter`: iteration number.
+- `latency_us`: request/response latency in microseconds.
+- `load_ran_before_reply`: 1 if the load thread started before the reply, otherwise 0.
+
+```sh
+python3 qnx_gate.py file1.csv file2.csv --deadline-ms 10 --stat p95
+python3 qnx_gate.py file1.csv --deadline-ms 10 --design sem
+python3 qnx_gate.py file1.csv --deadline-ms 10 --stat median --design all --html report.html
+```
+
+The included `.github/workflows/latency-gate.yml` shows how this repo uses the gate in CI: lock and msg pass at 10 ms, while sem is expected to fail.
+
+The gate only judges the numbers in the CSV; it does not run QNX by itself.
 
 ## Honest Limits
 
