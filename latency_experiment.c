@@ -12,18 +12,20 @@
 #include <sys/neutrino.h>
 
 #define ITERATIONS 100
-#define LOAD_COUNT 4
-#define MODE_COUNT 4
+#define LOAD_COUNT 10
+#define MODE_COUNT 5
 #define SERVER_WORK_MS 2
 #define LOAD_DELAY_NS 1000000L
 
-static const unsigned load_values_ms[LOAD_COUNT] = {0, 5, 20, 50};
+static const unsigned load_values_ms[LOAD_COUNT] =
+    {0, 2, 4, 6, 8, 10, 12, 16, 20, 50};
 
 enum mode {
     MODE_SEM = 0,
     MODE_CV = 1,
     MODE_MSG_FIXED = 2,
-    MODE_MSG = 3
+    MODE_MSG = 3,
+    MODE_LOCK = 4
 };
 
 enum load_trigger {
@@ -47,6 +49,8 @@ struct context {
     sem_t load_done;
     sem_t request;
     sem_t reply;
+    sem_t locked;
+    pthread_mutex_t lock_mutex;
     pthread_mutex_t cv_mutex;
     pthread_cond_t cv_request;
     pthread_cond_t cv_reply;
@@ -202,6 +206,22 @@ static void *server_thread(void *argument)
             if (result != 0) {
                 fail_code("pthread_mutex_unlock(cv_mutex)", result);
             }
+        } else if (context->mode == MODE_LOCK) {
+            int result;
+
+            check_sem_wait(&context->request, "sem_wait(request)");
+            result = pthread_mutex_lock(&context->lock_mutex);
+            if (result != 0) {
+                fail_code("pthread_mutex_lock(lock_mutex)", result);
+            }
+            if (sem_post(&context->locked) == -1) {
+                fail_errno("sem_post(locked)");
+            }
+            run_server_work(context);
+            result = pthread_mutex_unlock(&context->lock_mutex);
+            if (result != 0) {
+                fail_code("pthread_mutex_unlock(lock_mutex)", result);
+            }
         } else {
             struct message request;
             struct message reply;
@@ -305,6 +325,21 @@ static void *client_thread(void *argument)
             if (result != 0) {
                 fail_code("pthread_mutex_unlock(cv_mutex)", result);
             }
+        } else if (context->mode == MODE_LOCK) {
+            int result;
+
+            if (sem_post(&context->request) == -1) {
+                fail_errno("sem_post(request)");
+            }
+            check_sem_wait(&context->locked, "sem_wait(locked)");
+            result = pthread_mutex_lock(&context->lock_mutex);
+            if (result != 0) {
+                fail_code("pthread_mutex_lock(lock_mutex)", result);
+            }
+            result = pthread_mutex_unlock(&context->lock_mutex);
+            if (result != 0) {
+                fail_code("pthread_mutex_unlock(lock_mutex)", result);
+            }
         } else {
             struct message request = {(uint32_t)iteration};
             struct message reply;
@@ -398,6 +433,7 @@ static void run_case(enum mode mode, enum load_trigger load_trigger,
     int result;
     pthread_mutexattr_t mutex_attributes;
     int cv_initialized = 0;
+    int lock_initialized = 0;
 
     memset(&context, 0, sizeof(context));
     context.mode = mode;
@@ -412,8 +448,30 @@ static void run_case(enum mode mode, enum load_trigger load_trigger,
         sem_init(&context.load_start, 0, 0) == -1 ||
         sem_init(&context.load_done, 0, 0) == -1 ||
         sem_init(&context.request, 0, 0) == -1 ||
-        sem_init(&context.reply, 0, 0) == -1) {
+        sem_init(&context.reply, 0, 0) == -1 ||
+        sem_init(&context.locked, 0, 0) == -1) {
         fail_errno("sem_init");
+    }
+
+    if (mode == MODE_LOCK) {
+        result = pthread_mutexattr_init(&mutex_attributes);
+        if (result != 0) {
+            fail_code("pthread_mutexattr_init", result);
+        }
+        result = pthread_mutexattr_setprotocol(&mutex_attributes,
+                                               PTHREAD_PRIO_INHERIT);
+        if (result != 0) {
+            fail_code("pthread_mutexattr_setprotocol", result);
+        }
+        result = pthread_mutex_init(&context.lock_mutex, &mutex_attributes);
+        if (result != 0) {
+            fail_code("pthread_mutex_init(lock_mutex)", result);
+        }
+        lock_initialized = 1;
+        result = pthread_mutexattr_destroy(&mutex_attributes);
+        if (result != 0) {
+            fail_code("pthread_mutexattr_destroy", result);
+        }
     }
 
     if (mode == MODE_CV) {
@@ -512,12 +570,20 @@ static void run_case(enum mode mode, enum load_trigger load_trigger,
         }
     }
 
+    if (lock_initialized) {
+        result = pthread_mutex_destroy(&context.lock_mutex);
+        if (result != 0) {
+            fail_code("pthread_mutex_destroy(lock_mutex)", result);
+        }
+    }
+
     if (sem_destroy(&context.controller_go) == -1 ||
         sem_destroy(&context.client_done) == -1 ||
         sem_destroy(&context.load_start) == -1 ||
         sem_destroy(&context.load_done) == -1 ||
         sem_destroy(&context.request) == -1 ||
-        sem_destroy(&context.reply) == -1) {
+        sem_destroy(&context.reply) == -1 ||
+        sem_destroy(&context.locked) == -1) {
         fail_errno("sem_destroy");
     }
 }
@@ -539,7 +605,7 @@ static int compare_samples(const void *left, const void *right)
 static void print_results(void)
 {
     static const char *const mode_names[MODE_COUNT] =
-        {"sem", "cv", "msg_fixed", "msg"};
+        {"sem", "cv", "msg_fixed", "msg", "lock"};
     struct sample sorted[ITERATIONS];
     unsigned mode;
     unsigned load_index;

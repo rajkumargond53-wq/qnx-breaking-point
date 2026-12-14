@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 
-DESIGNS = ("sem", "cv", "msg_fixed", "msg")
+DESIGNS = ("sem", "cv", "msg_fixed", "msg", "lock")
 
 
 def percentile(values, fraction):
@@ -247,12 +247,12 @@ def print_table(designs, loads, stats, deadline, selected_stat):
 
 
 def svg_line_chart(designs, loads, stats, deadline):
-    width = 900
-    height = 420
+    width = 1000
+    height = 460
     margin_left = 80
-    margin_right = 30
+    margin_right = 40
     margin_top = 30
-    margin_bottom = 55
+    margin_bottom = 75
     plot_width = width - margin_left - margin_right
     plot_height = height - margin_top - margin_bottom
 
@@ -283,6 +283,7 @@ def svg_line_chart(designs, loads, stats, deadline):
         "cv": "#16a34a",
         "msg_fixed": "#9333ea",
         "msg": "#ea580c",
+        "lock": "#0891b2",
     }
     parts = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" '
@@ -317,10 +318,25 @@ def svg_line_chart(designs, loads, stats, deadline):
         )
         parts.append(
             '<text x="{:.1f}" y="{:.1f}" text-anchor="middle" font-size="12">'
-            "{} ms</text>".format(
+            "{}</text>".format(
                 x, margin_top + plot_height + 22, load
             )
         )
+    parts.append(
+        '<text x="{:.1f}" y="{:.1f}" text-anchor="middle" '
+        'font-size="13">load (ms)</text>'.format(
+            margin_left + plot_width / 2,
+            margin_top + plot_height + 48,
+        )
+    )
+    parts.append(
+        '<text x="16" y="{:.1f}" text-anchor="middle" '
+        'font-size="13" transform="rotate(-90 16 {:.1f})">'
+        "p95 latency (ms)</text>".format(
+            margin_top + plot_height / 2,
+            margin_top + plot_height / 2,
+        )
+    )
 
     deadline_y = y_position(deadline)
     parts.append(
@@ -359,17 +375,17 @@ def svg_line_chart(designs, loads, stats, deadline):
                 )
             )
         if points:
-            legend_x = margin_left + list(designs).index(design) * 120
+            legend_x = margin_left + list(designs).index(design) * 172
             parts.append(
                 '<line x1="{:.1f}" y1="{:.1f}" x2="{:.1f}" y2="{:.1f}" '
                 'stroke="{}" stroke-width="3"/>'.format(
-                    legend_x, height - 18, legend_x + 25, height - 18,
+                    legend_x, height - 12, legend_x + 25, height - 12,
                     colors.get(design, "#111827")
                 )
             )
             parts.append(
                 '<text x="{:.1f}" y="{:.1f}" font-size="12">{}</text>'.format(
-                    legend_x + 30, height - 14, html.escape(design)
+                    legend_x + 30, height - 8, html.escape(design)
                 )
             )
     parts.append("</svg>")
@@ -467,7 +483,7 @@ def build_argument_parser():
     parser.add_argument("--stat", choices=("p95", "median", "max"), default="p95")
     parser.add_argument(
         "--design",
-        choices=("sem", "cv", "msg_fixed", "msg", "all"),
+        choices=("sem", "cv", "msg_fixed", "msg", "lock", "all"),
         default="all",
     )
     parser.add_argument("--html")
@@ -485,7 +501,8 @@ def main():
         return 2
 
     if arguments.design == "all":
-        designs = list(DESIGNS)
+        present_modes = {mode for mode, _load in stats}
+        designs = [design for design in DESIGNS if design in present_modes]
     else:
         designs = [arguments.design]
 

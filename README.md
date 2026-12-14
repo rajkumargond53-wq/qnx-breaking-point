@@ -1,38 +1,34 @@
 # Breaking Point: IPC Latency Gate for QNX 8.0
 
-This experiment tests the same 2 ms service built with four IPC designs: POSIX semaphore, PI mutex + condvar, QNX message passing with `_NTO_CHF_FIXED_PRIORITY`, and plain QNX message passing. It runs under injected CPU load. A host script compares latency against a deadline and returns a CI exit code of 0 or 1.
+This experiment tests the same 2 ms service built with five IPC designs: POSIX semaphore, PI mutex + condvar, QNX message passing with `_NTO_CHF_FIXED_PRIORITY`, plain QNX message passing, and `lock`. In the `lock` design, the server holds a PI mutex while doing its 2 ms work and the client blocks on that mutex. It runs under injected CPU load. A host script compares latency against a deadline and returns a CI exit code of 0 or 1.
 
 ## Result
 
-Measured on QEMU, with 3 runs x 100 iterations in inject trigger mode:
+The fine runs measured on QEMU used 3 runs x 100 iterations in inject trigger mode at 10 loads: 0, 2, 4, 6, 8, 10, 12, 16, 20, and 50 ms.
 
-| Design | median at load 5 / 20 / 50 ms (ms, about) |
-| --- | ---: |
-| sem | 7.1 / 22.1 / 52.7 |
-| cv | 7.1 / 22.1 / 52.7 |
-| msg_fixed | 7.1 / 22.1 / 52.7 |
-| msg | 2.02 / 2.05 / 2.06 |
+The p95 table printed by `python3 qnx_gate.py fine_inject1.csv fine_inject2.csv fine_inject3.csv --deadline-ms 10` was:
 
-At loads 5, 20, and 50 ms, inversion_hits were 300 of 300 for sem, cv, and msg_fixed, and 0 for msg.
-
-`inversion_hits` counts the iterations in which the load thread started running before the client received the reply.
-
-The table printed by `python3 qnx_gate.py inject1.csv inject2.csv inject3.csv --deadline-ms 10` was:
-
-```text
-design     0 ms           5 ms           20 ms           50 ms
----------  -------------  -------------  --------------  --------------
-sem        2.261 ms PASS  7.998 ms PASS  24.066 ms FAIL  58.700 ms FAIL
-cv         2.383 ms PASS  7.994 ms PASS  24.444 ms FAIL  58.124 ms FAIL
-msg_fixed  2.325 ms PASS  7.873 ms PASS  23.228 ms FAIL  58.434 ms FAIL
-msg        2.084 ms PASS  2.106 ms PASS  2.228 ms PASS   2.147 ms PASS
+| Design | 0 ms | 2 ms | 4 ms | 6 ms | 8 ms | 10 ms | 20 ms | 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| sem | 2.283 | 4.705 | 6.842 | 9.680 | 10.931 | 13.027 | 23.246 | 58.393 |
+| cv | 2.363 | 4.596 | 6.765 | 8.912 | 10.911 | 12.931 | 23.124 | 58.657 |
+| msg_fixed | 2.222 | 4.459 | 6.771 | 8.916 | 10.853 | 12.933 | 23.211 | 57.116 |
+| msg | 2.135 | 2.111 | 2.129 | 2.124 | 2.172 | 2.137 | 2.155 | 2.145 |
+| lock | 2.154 | 2.139 | 2.157 | 2.147 | 2.171 | 2.165 | 2.183 | 2.151 |
 
 Breaking load:
-sem: first FAIL at 20 ms (PASS at 5 ms)
-cv: first FAIL at 20 ms (PASS at 5 ms)
-msg_fixed: first FAIL at 20 ms (PASS at 5 ms)
+
+```text
+sem: first FAIL at 8 ms (PASS at 6 ms)
+cv: first FAIL at 8 ms (PASS at 6 ms)
+msg_fixed: first FAIL at 8 ms (PASS at 6 ms)
 msg: no FAIL up to 50 ms
+lock: no FAIL up to 50 ms
 ```
+
+`inversion_hits` counts the iterations in which the load thread started running before the client received the reply. At loads 2 ms and above, inversion_hits were 300 of 300 for sem, cv, and msg_fixed, 0 for msg, and 0 for lock. At load 0, inversion_hits are not meaningful and are reported as n/a.
+
+For comparison, the first run used only loads 0, 5, 20, and 50 ms and the four designs without `lock`; `python3 qnx_gate.py inject1.csv inject2.csv inject3.csv --deadline-ms 10` found first failure at 20 ms for sem, cv, and msg_fixed and no failure through 50 ms for msg.
 
 ## Tested on
 
@@ -60,7 +56,7 @@ latency_experiment timer|inject > file.csv
 Analyze pooled raw rows on the host:
 
 ```sh
-python3 qnx_gate.py FILES --deadline-ms N [--stat p95|median|max] [--design all|sem|cv|msg_fixed|msg] [--html report.html]
+python3 qnx_gate.py FILES --deadline-ms N [--stat p95|median|max] [--design all|sem|cv|msg_fixed|msg|lock] [--html report.html]
 ```
 
 The script exits with code 1 if a selected design fails; otherwise it exits with code 0.
@@ -70,7 +66,10 @@ The script exits with code 1 if a selected design fails; otherwise it exits with
 - Measured on QEMU TCG, not real hardware.
 - The inject trigger is a deliberately constructed worst case.
 - Max values are unreliable because of emulator stalls; use median and p95.
-- Only loads 0, 5, 20, and 50 ms were tested, so "first FAIL at 20 ms" means the first observed failure is between 5 and 20 ms.
+- The fine run tested only loads 0, 2, 4, 6, 8, 10, 12, 16, 20, and 50 ms. "first FAIL at 8 ms" means the first observed failure is between 6 and 8 ms and is not resolved finer than the tested loads.
+- The first 4-load run tested only loads 0, 5, 20, and 50 ms.
+- Lock conclusions are based on inject mode only.
+- In timer mode, the lock design has a possible race: the load thread can start before the server takes the mutex, so priority inheritance is not active yet. Timer-mode lock numbers are not summarized here.
 - The semaphore is used as a plain signal, not as a mutex.
 - Inversion counts at load 0 are meaningless and are shown as n/a.
 - There is no AI-based analysis component.
@@ -89,6 +88,13 @@ The script exits with code 1 if a selected design fails; otherwise it exits with
 - `timer2.csv`
 - `timer3.csv`
 - `report.html`
+- `fine_inject1.csv`
+- `fine_inject2.csv`
+- `fine_inject3.csv`
+- `fine_timer1.csv`
+- `fine_timer2.csv`
+- `fine_timer3.csv`
+- `report_fine.html`
 
 The sample CSVs `inject1.csv`, `inject2.csv`, `inject3.csv`, `timer1.csv`, `timer2.csv`, and `timer3.csv` are included.
 
