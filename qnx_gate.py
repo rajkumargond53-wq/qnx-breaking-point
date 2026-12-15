@@ -30,6 +30,8 @@ def median(values):
 
 def parse_csv(paths):
     pooled = {}
+    diagnosis_counts = {}
+    has_diagnosis_column = True
     for path_text in paths:
         path = Path(path_text)
         with path.open("r", encoding="utf-8", newline="") as source:
@@ -39,31 +41,36 @@ def parse_csv(paths):
                 "load_ms",
                 "iter",
                 "latency_us",
-                "load_ran_before_reply",
             ]
-            if header != required:
+            has_load_flag = header == required + ["load_ran_before_reply"]
+            if header != required and not has_load_flag:
                 raise ValueError(
-                    "{}: expected header {}, got {}".format(
-                        path, ",".join(required), ",".join(header)
+                    "{}: expected header {} or {}, got {}".format(
+                        path,
+                        ",".join(required),
+                        ",".join(required + ["load_ran_before_reply"]),
+                        ",".join(header),
                     )
                 )
+            has_diagnosis_column = has_diagnosis_column and has_load_flag
 
             for line_number, line in enumerate(source, start=2):
                 if not line.strip() or line.startswith("summary"):
                     continue
                 fields = [field.strip() for field in line.rstrip("\r\n").split(",")]
-                if len(fields) != len(required):
+                expected_length = len(required) + int(has_load_flag)
+                if len(fields) != expected_length:
                     raise ValueError(
-                        "{}:{}: expected 5 fields, got {}".format(
-                            path, line_number, len(fields)
+                        "{}:{}: expected {} fields, got {}".format(
+                            path, line_number, expected_length, len(fields)
                         )
                     )
-                mode, load_text, iter_text, latency_text, inversion_text = fields
+                mode, load_text, iter_text, latency_text = fields[:4]
                 try:
                     load_ms = int(load_text)
                     int(iter_text)
                     latency_ms = float(latency_text) / 1000.0
-                    inversion = int(inversion_text)
+                    inversion = int(fields[4]) if has_load_flag else None
                 except ValueError as error:
                     raise ValueError(
                         "{}:{}: invalid numeric field ({})".format(
@@ -74,17 +81,33 @@ def parse_csv(paths):
                     raise ValueError(
                         "{}:{}: unknown mode {!r}".format(path, line_number, mode)
                     )
-                if inversion not in (0, 1):
+                if inversion is not None and inversion not in (0, 1):
                     raise ValueError(
                         "{}:{}: load_ran_before_reply must be 0 or 1".format(
                             path, line_number
                         )
                     )
                 key = (mode, load_ms)
-                pooled.setdefault(key, {"latencies": [], "hits": 0})
+                pooled.setdefault(
+                    key,
+                    {
+                        "latencies": [],
+                        "hits": 0 if has_load_flag else None,
+                    },
+                )
                 pooled[key]["latencies"].append(latency_ms)
-                pooled[key]["hits"] += inversion
-    return pooled
+                if inversion is not None:
+                    if pooled[key]["hits"] is not None:
+                        pooled[key]["hits"] += inversion
+                    if load_ms > 0:
+                        counts = diagnosis_counts.setdefault(
+                            mode, {"hits": 0, "total": 0}
+                        )
+                        counts["hits"] += inversion
+                        counts["total"] += 1
+                else:
+                    pooled[key]["hits"] = None
+    return pooled, diagnosis_counts, has_diagnosis_column
 
 
 def compute_stats(pooled):
@@ -126,7 +149,7 @@ def print_timer_msg_fixed_diagnostic(paths):
                 if not line.strip() or line.startswith("summary"):
                     continue
                 fields = [field.strip() for field in line.rstrip("\r\n").split(",")]
-                if len(fields) == 5 and fields[0] == "msg_fixed" and fields[1] == "5":
+                if len(fields) >= 4 and fields[0] == "msg_fixed" and fields[1] == "5":
                     latency_ms = float(fields[3]) / 1000.0
                     pooled_samples.append(latency_ms)
                     file_samples.append(latency_ms)
@@ -182,6 +205,34 @@ def breaking_load_text(designs, loads, stats, deadline, selected_stat):
     return texts
 
 
+def diagnosis_lines(designs, stats, diagnosis_counts, deadline, selected_stat):
+    lines = []
+    present_designs = {
+        design
+        for design, _load in stats
+    }
+    for design in designs:
+        if design not in present_designs:
+            continue
+        counts = diagnosis_counts.get(design, {"hits": 0, "total": 0})
+        line = "{}: load thread ran before the reply in {} of {} samples (loads > 0)".format(
+            design, counts["hits"], counts["total"]
+        )
+        fails = any(
+            mode == design and sample[selected_stat] > deadline
+            for (mode, _load), sample in stats.items()
+        )
+        if fails and counts["hits"] > 0:
+            line += (
+                "\n  -> consistent with priority inversion: the load thread ran "
+                "before the client got its reply."
+            )
+        elif counts["hits"] == 0:
+            line += "\n  -> no sign of the load thread running before the reply."
+        lines.append(line)
+    return lines
+
+
 def print_table(designs, loads, stats, deadline, selected_stat):
     headers = ["design"] + ["{} ms".format(load) for load in loads]
     rows = []
@@ -232,7 +283,11 @@ def print_table(designs, loads, stats, deadline, selected_stat):
                 median_value = format_ms(sample["median"])
                 p95_value = format_ms(sample["p95"])
                 max_value = format_ms(sample["max"])
-                inversion = "n/a" if load == 0 else str(sample["inversion_hits"])
+                inversion = (
+                    "n/a"
+                    if load == 0 or sample["inversion_hits"] is None
+                    else str(sample["inversion_hits"])
+                )
             print(
                 "{}  {}  {}  {}  {}  {}".format(
                     design,
@@ -401,7 +456,15 @@ def svg_line_chart(designs, loads, stats, deadline):
     return "".join(parts)
 
 
-def write_html(path_text, designs, loads, stats, deadline, selected_stat):
+def write_html(
+    path_text,
+    designs,
+    loads,
+    stats,
+    deadline,
+    selected_stat,
+    diagnosis=None,
+):
     table_headers = ["design"] + ["{} ms".format(load) for load in loads]
     table_rows = []
     for design in designs:
@@ -438,6 +501,19 @@ def write_html(path_text, designs, loads, stats, deadline, selected_stat):
             )
         )
 
+    diagnosis_items = ""
+    diagnosis_section = ""
+    if diagnosis is not None:
+        diagnosis_items = "".join(
+            "<li>{}</li>".format(
+                "<br>".join(html.escape(part) for part in line.splitlines())
+            )
+            for line in diagnosis
+        )
+        diagnosis_section = (
+            "<h2>Diagnosis</h2>\n<ul>{}</ul>".format(diagnosis_items)
+        )
+
     document = """<!doctype html>
 <html lang="en">
 <head>
@@ -465,6 +541,7 @@ thead th{{background:#f3f4f6}}
 <ul>{breaking}</ul>
 <h2>p95 latency vs load</h2>
 {chart}
+{diagnosis_section}
 <h2>Limits</h2>
 <div class="limits">Measured on QEMU (TCG), not real hardware. The inject trigger is a deliberately constructed worst case. max values are unreliable because of emulator stalls. Each point pools 3 runs x 100 iterations. The lock result is based on inject mode only. Load 0 inversion counts are not meaningful.</div>
 </body>
@@ -479,6 +556,7 @@ thead th{{background:#f3f4f6}}
         rows="".join(table_rows),
         breaking="".join(breaking_items),
         chart=svg_line_chart(designs, loads, stats, deadline),
+        diagnosis_section=diagnosis_section,
     )
     Path(path_text).write_text(document, encoding="utf-8")
 
@@ -503,7 +581,7 @@ def main():
     parser = build_argument_parser()
     arguments = parser.parse_args()
     try:
-        pooled = parse_csv(arguments.files)
+        pooled, diagnosis_counts, has_diagnosis_column = parse_csv(arguments.files)
         stats = compute_stats(pooled)
     except (OSError, ValueError) as error:
         print("Error: {}".format(error), file=sys.stderr)
@@ -529,6 +607,15 @@ def main():
     supplied_names = {Path(path).name for path in arguments.files}
     if timer_names.issubset(supplied_names):
         print_timer_msg_fixed_diagnostic(arguments.files)
+    diagnosis = None
+    if has_diagnosis_column:
+        diagnosis = diagnosis_lines(
+            designs, stats, diagnosis_counts, arguments.deadline_ms, arguments.stat
+        )
+        print()
+        print("Diagnosis")
+        for line in diagnosis:
+            print(line)
     if arguments.html:
         try:
             write_html(
@@ -538,6 +625,7 @@ def main():
                 stats,
                 arguments.deadline_ms,
                 arguments.stat,
+                diagnosis,
             )
         except OSError as error:
             print("Error: cannot write HTML: {}".format(error), file=sys.stderr)
